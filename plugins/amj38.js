@@ -40,6 +40,7 @@ export const meta = {
   protocol: 1,
   description: "爱美剧影视源：首页、分类、搜索、详情与在线播放。",
   homepage: "https://amj38.com/",
+  updateUrl: "https://cdn.jsdelivr.net/gh/bulepink/MySource@main/plugins/amj38.js",
   linkDomains: ["amj38.com", "aimeiju.org"],
   requires: [{ type: "api", name: "html.parse" }],
   settings: [
