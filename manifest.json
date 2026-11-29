@@ -50,6 +50,13 @@
       "version": "1.0.1",
       "description": "奈飞工厂影视源：分类筛选、搜索、详情与在线播放。",
       "url": "plugins/netflixgc.js"
+    },
+    {
+      "id": "ppnix",
+      "name": "PPnix",
+      "version": "1.0.0",
+      "description": "PPnix 影视源：电影/电视剧分类筛选、搜索、详情与在线播放（AES 加密 HLS，含简繁英字幕）。",
+      "url": "plugins/ppnix.js"
     }
   ]
 }
