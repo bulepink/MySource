@@ -8,6 +8,13 @@
       "version": "1.0.9",
       "description": "爱美剧影视源：首页、分类、搜索、详情与在线播放。",
       "url": "plugins/amj38.js"
+    },
+    {
+      "id": "cycani",
+      "name": "次元城动画",
+      "version": "1.0.0",
+      "description": "次元城动画番剧源：分类、搜索、详情与在线播放，需登录观看。",
+      "url": "plugins/cycani.js"
     }
   ]
 }
