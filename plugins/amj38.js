@@ -39,7 +39,7 @@ const fzstd = function(){var _e={};"use strict";var r=ArrayBuffer,t=Uint8Array,e
 export const meta = {
   id: "amj38",
   name: "爱美剧",
-  version: "1.0.6",
+  version: "1.0.7",
   protocol: 1,
   description: "爱美剧影视源：首页、分类、搜索、详情与在线播放。",
   homepage: "https://amj38.com/",
@@ -196,8 +196,6 @@ export default hg => {
     const form = doc.first("form")?.attr("action") || "(无表单)";
     hg.log.warn(`访问验证页: refresh=${refresh} form=${form} scripts=[${scripts}] js=${inline}`);
   }
-
-  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   function detailType(doc) {
     // ld+json 面包屑第二项是分类名（可能为合并类目，如"综艺纪录"），按前缀匹配；
@@ -424,12 +422,11 @@ export default hg => {
     media: {
       async getDetail({ id }, ctx) {
         const path = `/voddetail/${id}.html`;
-        let doc = await fetchDoc(path, ctx);
+        const doc = await fetchDoc(path, ctx, path);
         if (isAccessGate(doc)) {
           gateReport(doc);
-          // 部分门槛在种 Cookie 后放行：稍候重取一次
-          await wait(1500);
-          doc = await fetchDoc(path, ctx);
+          await hg.storage.set("gate:path", path);
+          fail("INTERACTION_REQUIRED", "站点要求访问验证：请到插件页完成「站点访问验证」");
         }
         return { id, ...parseDetail(doc) };
       },
@@ -462,6 +459,74 @@ export default hg => {
         const start = parsed.pathname.match(/^\/vod\/start\/id\/(\d+)\.html$/);
         if (start) return { mediaId: start[1] };
         return null;
+      },
+    },
+
+    // 「访问验证」图片验证码：详情触发门槛后，引导用户到插件页完成验证
+    ui: {
+      async getActions(params, ctx) {
+        const path = await hg.storage.get("gate:path");
+        if (typeof path !== "string" || !path) return [];
+        const doc = await fetchDoc(path, ctx, path);
+        if (!isAccessGate(doc)) {
+          await hg.storage.delete("gate:path");
+          return [];
+        }
+        const form = doc.first("form");
+        const action = (form?.attr("action") || "/welfare/check.html").trim();
+        const fields = [];
+        for (const input of form ? form.select("input") : []) {
+          const type = (input.attr("type") || "text").toLowerCase();
+          if (type === "submit" || type === "button" || type === "image" || type === "reset") continue;
+          const name = input.attr("name") || input.attr("id");
+          if (!name || fields.some(f => f.key === name)) continue;
+          if (type === "hidden") {
+            fields.push({ key: name, type: "hidden", value: input.attr("value") || "" });
+            continue;
+          }
+          fields.push({
+            key: name, type: "captcha", label: "验证码", required: true,
+            image: `${origin}/welfare/image.html?t=${Date.now()}`,
+          });
+        }
+        if (!fields.some(f => f.type === "captcha")) {
+          fields.push({ key: "welfare-answer", type: "captcha", label: "验证码", required: true, image: `${origin}/welfare/image.html?t=${Date.now()}` });
+        }
+        await hg.storage.set("gate:snapshot", { path, action, fields });
+        return [{
+          id: "verify",
+          label: "站点访问验证",
+          description: "站点要求输入图片验证码后才能查看详情",
+          form: { title: "访问验证", fields, submitLabel: "提交验证" },
+        }];
+      },
+
+      async submit({ actionId, values }, ctx) {
+        if (actionId !== "verify") fail("UNSUPPORTED", "未知操作");
+        const snapshot = await hg.storage.get("gate:snapshot");
+        if (!snapshot || typeof snapshot !== "object" || !snapshot.action) {
+          fail("UNSUPPORTED", "没有待验证的会话，请先在详情页触发一次验证");
+        }
+        const body = {};
+        for (const field of snapshot.fields || []) {
+          if (field.type === "hidden") body[field.key] = field.value || "";
+        }
+        for (const [key, value] of Object.entries(values)) {
+          if (typeof value === "string" && value !== "") body[key] = value;
+        }
+        await hg.http.fetch({
+          url: origin + snapshot.action,
+          method: "POST",
+          headers: { "User-Agent": BROWSER_UA, Referer: origin + (snapshot.path || "/") },
+          body: { form: body },
+          responseType: "bytes",
+          signal: ctx.signal,
+        });
+        const doc = await fetchDoc(snapshot.path, ctx, snapshot.path);
+        if (isAccessGate(doc)) throw new hg.PluginError("INVALID_ARGUMENT", "验证码不正确或已过期，请重新输入");
+        await hg.storage.delete("gate:path");
+        await hg.storage.delete("gate:snapshot");
+        return { status: "ok", message: "验证完成，可以继续查看详情" };
       },
     },
   };
