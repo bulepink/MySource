@@ -1,0 +1,13 @@
+{
+  "name": "HGhub 源集",
+  "description": "自用 HGhub 内容源插件集",
+  "plugins": [
+    {
+      "id": "amj38",
+      "name": "爱美剧",
+      "version": "1.0.3",
+      "description": "爱美剧影视源：首页、分类、搜索、详情与在线播放。",
+      "url": "plugins/amj38.js"
+    }
+  ]
+}
