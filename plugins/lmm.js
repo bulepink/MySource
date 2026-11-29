@@ -42,7 +42,7 @@ const TYPE_BY_LABEL = {
 export const meta = {
   id: "lmm",
   name: "路漫漫",
-  version: "1.0.0",
+  version: "1.0.1",
   protocol: 1,
   description: "路漫漫在线动漫源：分类、搜索、详情与在线播放（聚合线路需在浏览器打开）。",
   homepage: "https://www.lmm22.com/",
@@ -284,7 +284,21 @@ export default hg => {
         if (!vid) fail("INVALID_ARGUMENT", "无效的影片 ID");
         const doc = await fetchDoc(`/detail/${vid}.html`, ctx);
         const detail = parseDetail(doc, vid);
-        const playlists = parsePlaylists(doc);
+        let playlists = parsePlaylists(doc);
+        if (!playlists.length) {
+          // 电影类详情页没有选集列表，只有“立刻播放”按钮（/play/{vid}_{sid}_{nid}.html）
+          const btnRe = new RegExp(`/play/${vid}_(\\d+)_(\\d+)\\.html`);
+          const btn = doc.select("a[href*=\"/play/\"]")
+            .map(a => (a.attr("href") || "").match(btnRe))
+            .find(Boolean);
+          if (btn) {
+            playlists = [{
+              id: btn[1],
+              label: "正片",
+              episodes: [{ id: `${btn[1]}:${btn[2]}`, index: 1, label: "正片" }],
+            }];
+          }
+        }
         if (!playlists.length) fail("CONTENT_LOCKED", "该影片暂无可播放线路");
         hg.log.info(`detail ${vid}: ${playlists.length} 条线路 ${playlists.reduce((n, p) => n + p.episodes.length, 0)} 集`);
         return { ...detail, playlists };
