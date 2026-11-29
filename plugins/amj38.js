@@ -13,14 +13,13 @@ const DEFAULT_ORIGIN = "https://amj38.com";
 // 站点 WAF 会拦截非浏览器 User-Agent（浏览器可开但宿主默认 UA 请求超时），全链路自带浏览器 UA
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-// 顺序与站点主导航一致（首页/APP 为宿主界面或外链，不在此列）
+// 顺序与站点主导航一致（首页/APP 为宿主界面或外链，不在此列）；福利分类触发站点验证门槛，不提供
 const CATEGORIES = {
   1: { label: "电影", type: "movie" },
   2: { label: "连续剧", type: "series" },
   126: { label: "短剧", type: "short" },
   4: { label: "动漫", type: "anime" },
   3: { label: "综艺", type: "variety" },
-  124: { label: "福利", type: "other" },
 };
 // 站点菜单里的标签页：今日更新分页为 /label/today/page/{n}.html；排行榜为单页多榜单
 const LABEL_CATEGORIES = {
@@ -28,7 +27,7 @@ const LABEL_CATEGORIES = {
   rank: { label: "排行榜", path: "/label/rank.html" },
 };
 // JS 对象的整数键按数值升序迭代，站点菜单顺序需显式声明
-const CATEGORY_ORDER = ["1", "2", "126", "4", "3", "124"];
+const CATEGORY_ORDER = ["1", "2", "126", "4", "3"];
 const TYPE_BY_BREADCRUMB = {
   电影: "movie", 连续剧: "series", 综艺: "variety", 动漫: "anime", 短剧: "short", 纪录片: "documentary",
 };
@@ -39,7 +38,7 @@ const fzstd = function(){var _e={};"use strict";var r=ArrayBuffer,t=Uint8Array,e
 export const meta = {
   id: "amj38",
   name: "爱美剧",
-  version: "1.0.8",
+  version: "1.0.9",
   protocol: 1,
   description: "爱美剧影视源：首页、分类、搜索、详情与在线播放。",
   homepage: "https://amj38.com/",
@@ -411,7 +410,12 @@ export default hg => {
         const doc = await fetchDoc(path, ctx);
         await requireNotGated(doc, path);
         const items = params.categoryId === "rank" ? parseRank(doc) : parseCards(doc);
-        // 诊断日志：分类为空时可直接看出是页面结构问题还是解析条数为 0
+        // 诊断日志：分类为空时记录站点返回页面的标记，区分结构改版/降级页/拦截页
+        if (!items.length) {
+          const marker = (doc.first("title")?.text() || doc.first("h1")?.text() || "").trim().slice(0, 24);
+          const head = (doc.first("body")?.text() || "").trim().replace(/\s+/g, " ").slice(0, 80);
+          hg.log.warn(`catalog ${params.categoryId} p${page} 空列表：标记="${marker || "(无标题)"}" 正文="${head || "(空)"}"`);
+        }
         hg.log.info(`catalog ${params.categoryId} p${page} ${path} -> ${items.length} 条`);
         return { items, next: hasNextPage(doc) && items.length ? String(page + 1) : null };
       },
