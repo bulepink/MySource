@@ -13,12 +13,17 @@
 // - 播放页 /index.php/vod/play/id/{id}/sid/{sid}/nid/{nid}.html 内嵌
 //   var player_aaaa={url,from,encrypt,link,...}（encrypt 1=unescape，2=unescape(base64)）
 //   站点全部线路（TX/QY/YK/MG/BZ/短剧/人人/JL/JL-Z）为官方平台页面链接，
-//   网页端经第三方解析 iframe（hls.xiguadh.com）播放，无站内直链；仅 from=dplayer/
-//   videojs 等直链播放器可拿到媒体文件。因此 resolvePlayback 策略：
-//   媒体直链（.m3u8/.mp4）→ 应用内播放；页面链接 → external 打开站点播放页；
-//   其余（如 JL-Z 加密令牌，站点播放器脚本为空）→ CONTENT_LOCKED 提示换线路。
+//   网页端经第三方解析服务（麒麟播放器 hls.xiguadh.com）的 iframe 播放。
+//   解析服务取直链实测（2026-11-29）：
+//   GET hls.xiguadh.com/?url={encodeURIComponent(平台页链)} → 播放器页内 playerConfig.apiToken
+//   （一次性令牌，时效极短，两步必须紧挨执行）→
+//   GET hls.xiguadh.com/api/resolve.php?token={encodeURIComponent(token)}
+//   → {code:200,url:"…m3u8?签名",type:"m3u8"}；m3u8 与分片均可裸拉（分片伪装 .png，无 referer 校验）
+//   resolvePlayback 策略：媒体直链（.m3u8/.mp4）→ 应用内播放；平台页链 → 走解析换直链，
+//   解析失败回退 external 打开站点播放页；非 URL 数据（如 JL-Z 加密令牌）→ CONTENT_LOCKED。
 
 const DEFAULT_ORIGIN = "https://www.bzzdyy.com";
+const PARSE_ORIGIN = "https://hls.xiguadh.com";
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -43,9 +48,9 @@ const TYPE_BY_LABEL = {
 export const meta = {
   id: "xigua",
   name: "西瓜影院",
-  version: "1.0.0",
+  version: "1.0.1",
   protocol: 1,
-  description: "西瓜影院影视源：首页、分类、搜索、详情与播放（官方线路需在浏览器打开）。",
+  description: "西瓜影院影视源：首页、分类、搜索、详情与在线播放（官方线路经第三方解析）。",
   homepage: "https://www.bzzdyy.com/",
   linkDomains: ["bzzdyy.com"],
   requires: [{ type: "api", name: "html.parse" }],
@@ -222,6 +227,32 @@ export default hg => {
       String.fromCharCode(parseInt(u || h, 16)));
   }
 
+  // 站点所配解析服务（麒麟播放器）取直链：解析页拿一次性 apiToken → resolve.php 换 m3u8
+  async function resolveViaParser(pageUrl, ctx) {
+    const pageResp = await hg.http.fetch({
+      url: PARSE_ORIGIN + "/?url=" + encodeURIComponent(pageUrl),
+      responseType: "bytes",
+      retry: 1,
+      signal: ctx.signal,
+      headers: { "User-Agent": BROWSER_UA, Referer: origin() + "/" },
+    });
+    if (!pageResp.ok) fail("UPSTREAM_ERROR", `解析服务不可用（HTTP ${pageResp.status}）`);
+    const tokenM = hg.codec.utf8Decode(pageResp.data).match(/apiToken:\s*"([^"]{16,})"/);
+    if (!tokenM) fail("UPSTREAM_CHANGED", "解析页结构已变化（无令牌），请检查插件更新");
+    const apiResp = await hg.http.fetch({
+      url: PARSE_ORIGIN + "/api/resolve.php?token=" + encodeURIComponent(tokenM[1]),
+      responseType: "json",
+      signal: ctx.signal,
+      headers: { "User-Agent": BROWSER_UA, Accept: "application/json", Referer: PARSE_ORIGIN + "/" },
+    });
+    if (!apiResp.ok) fail("UPSTREAM_ERROR", `解析接口失败（HTTP ${apiResp.status}）`);
+    const payload = apiResp.data;
+    if (!payload || payload.code !== 200 || typeof payload.url !== "string" || !/^https?:\/\//.test(payload.url)) {
+      fail("UPSTREAM_ERROR", (payload && typeof payload.msg === "string" && payload.msg.trim()) || "解析失败，请稍后重试");
+    }
+    return { url: payload.url, type: String(payload.type || "").toLowerCase() };
+  }
+
   return {
     home: {
       // 首页为单一大 stui-pannel，各版块 = stui-vodlist__head（结尾 h3 带分类链接）+
@@ -345,16 +376,31 @@ export default hg => {
           };
         }
         if (/^https?:\/\//i.test(url)) {
-          // 官方平台页面链接（TX/QY/YK…）：站点经第三方解析 iframe 播放，浏览器打开站点播放页
+          // 官方平台页面链接：走站点所配解析服务换直链应用内播放；解析失败回退浏览器打开
+          try {
+            const resolved = await resolveViaParser(url, ctx);
+            const format = resolved.type === "m3u8" || /\.m3u8([?#]|$)/i.test(resolved.url) ? "hls" : "progressive";
+            hg.log.info(`resolve ${vid} 线路${sid} 第${nid}集 -> 解析直链 ${format} ${from}`);
+            return {
+              streams: [{
+                kind: "media",
+                url: resolved.url,
+                format,
+                ...(from ? { label: from } : {}),
+              }],
+            };
+          } catch (error) {
+            if (!(error instanceof hg.PluginError)) throw error;
+            hg.log.info(`resolve ${vid} 线路${sid} 第${nid}集 -> 解析失败(${error.code})回退外链 ${from}`);
+          }
           const link = typeof data.link === "string" && data.link.startsWith("/")
             ? data.link
             : `/index.php/vod/play/id/${vid}/sid/${sid}/nid/${nid}.html`;
-          hg.log.info(`resolve ${vid} 线路${sid} 第${nid}集 -> 外链播放 ${from}`);
           return {
             streams: [{
               kind: "external",
               url: origin() + link,
-              ...(from ? { label: `在浏览器打开（${from}线路）` } : { label: "在浏览器打开" }),
+              label: `解析失败，在浏览器打开（${from || "官方"}线路）`,
             }],
           };
         }
