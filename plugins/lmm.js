@@ -42,7 +42,7 @@ const TYPE_BY_LABEL = {
 export const meta = {
   id: "lmm",
   name: "路漫漫",
-  version: "1.0.1",
+  version: "1.0.2",
   protocol: 1,
   description: "路漫漫在线动漫源：分类、搜索、详情与在线播放（聚合线路需在浏览器打开）。",
   homepage: "https://www.lmm22.com/",
@@ -329,13 +329,18 @@ export default hg => {
         if (/adkwai\.com|\/adVideoLp\//i.test(url)) {
           fail("CONTENT_LOCKED", "该线路为广告占位资源，请切换其他线路播放");
         }
-        if (/^https?:\/\//i.test(url) && /\.(m3u8|mp4)([?#]|$)/i.test(url)) {
-          hg.log.info(`resolve ${vid} 线路${sid} 第${nid}集 -> 直链 ${from}`);
+        // ykbox/vybox 等线路的直链尾部挂播放器参数（…m3u8&t=hls&ct=1），服务器只认裸地址；
+        // ? 后为站点签名参数需保留，& 垃圾参数直接截断
+        const extM = url.match(/^https?:\/\/[^\s"'<>]*?\.(m3u8|mp4)([?&#]|$)/i);
+        if (extM) {
+          const cleanUrl = extM[2] === "&" ? url.slice(0, extM.index + extM[0].length - 1) : url;
+          const format = extM[1].toLowerCase() === "m3u8" ? "hls" : "progressive";
+          hg.log.info(`resolve ${vid} 线路${sid} 第${nid}集 -> 直链 ${format} ${from}`);
           return {
             streams: [{
               kind: "media",
-              url,
-              format: /\.m3u8([?#]|$)/i.test(url) ? "hls" : "progressive",
+              url: cleanUrl,
+              format,
               ...(from ? { label: from } : {}),
             }],
           };
