@@ -10,6 +10,9 @@
 // - 列表翻页下一页链接为 a.page-next[title=下一页]（尾页同样是 page-next 但 title=尾页）
 
 const DEFAULT_ORIGIN = "https://amj38.com";
+// 站点 WAF 会拦截非浏览器 User-Agent（浏览器可开但宿主默认 UA 请求超时），全链路自带浏览器 UA
+const BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 // 顺序与站点主导航一致（首页/APP 为宿主界面或外链，不在此列）
 const CATEGORIES = {
   1: { label: "电影", type: "movie" },
@@ -36,12 +39,13 @@ const fzstd = function(){var _e={};"use strict";var r=ArrayBuffer,t=Uint8Array,e
 export const meta = {
   id: "amj38",
   name: "爱美剧",
-  version: "1.0.3",
+  version: "1.0.4",
   protocol: 1,
   description: "爱美剧影视源：首页、分类、搜索、详情与在线播放。",
   homepage: "https://amj38.com/",
   updateUrl: "https://cdn.jsdelivr.net/gh/bulepink/MySource@main/plugins/amj38.js",
   linkDomains: ["amj38.com", "aimeiju.org"],
+  defaultHeaders: { "User-Agent": BROWSER_UA },
   requires: [{ type: "api", name: "html.parse" }],
   settings: [
     { key: "origin", type: "text", label: "站点地址", default: DEFAULT_ORIGIN, placeholder: "https://…" },
@@ -66,6 +70,7 @@ export default hg => {
   async function fetchText(path, ctx) {
     const response = await hg.http.fetch({
       url: origin + path, responseType: "bytes", retry: 1, signal: ctx.signal,
+      headers: { "User-Agent": BROWSER_UA },
     });
     if (!response.ok) fail("UPSTREAM_ERROR", `来源暂时不可用（HTTP ${response.status}）`);
     return decodeBody(response);
@@ -293,7 +298,7 @@ export default hg => {
       const response = await hg.http.fetch({
         url: `${origin}/amj-play.php`,
         method: "POST",
-        headers: { Referer: origin + refererPath },
+        headers: { Referer: origin + refererPath, "User-Agent": BROWSER_UA },
         body: { form: { token } },
         responseType: "bytes",
         signal: ctx.signal,
