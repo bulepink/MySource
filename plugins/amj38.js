@@ -39,7 +39,7 @@ const fzstd = function(){var _e={};"use strict";var r=ArrayBuffer,t=Uint8Array,e
 export const meta = {
   id: "amj38",
   name: "爱美剧",
-  version: "1.0.5",
+  version: "1.0.6",
   protocol: 1,
   description: "爱美剧影视源：首页、分类、搜索、详情与在线播放。",
   homepage: "https://amj38.com/",
@@ -182,6 +182,22 @@ export default hg => {
     if (updating) { item.episodeCount = Number(updating[1]); item.status = "ongoing"; }
     return item;
   }
+
+  // 站点对动态路径（如 /voddetail/）可能下发「访问验证」门槛页（200 + JS 算 Cookie 后放行）
+  function isAccessGate(doc) {
+    return (doc.first("title")?.text() || "").includes("访问验证");
+  }
+
+  // 记录门槛页的放行机制细节，用于判断能否在插件内复现
+  function gateReport(doc) {
+    const scripts = doc.select("script[src]").map(s => s.attr("src") || "").filter(Boolean).slice(0, 3).join(", ");
+    const inline = (doc.select("script").filter(s => !s.attr("src")).map(s => s.text()).join(" ") || "").replace(/\s+/g, " ").slice(0, 400);
+    const refresh = doc.first('meta[http-equiv="refresh"]')?.attr("content") || "(无跳转)";
+    const form = doc.first("form")?.attr("action") || "(无表单)";
+    hg.log.warn(`访问验证页: refresh=${refresh} form=${form} scripts=[${scripts}] js=${inline}`);
+  }
+
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   function detailType(doc) {
     // ld+json 面包屑第二项是分类名（可能为合并类目，如"综艺纪录"），按前缀匹配；
@@ -407,7 +423,14 @@ export default hg => {
 
     media: {
       async getDetail({ id }, ctx) {
-        const doc = await fetchDoc(`/voddetail/${id}.html`, ctx);
+        const path = `/voddetail/${id}.html`;
+        let doc = await fetchDoc(path, ctx);
+        if (isAccessGate(doc)) {
+          gateReport(doc);
+          // 部分门槛在种 Cookie 后放行：稍候重取一次
+          await wait(1500);
+          doc = await fetchDoc(path, ctx);
+        }
         return { id, ...parseDetail(doc) };
       },
 
