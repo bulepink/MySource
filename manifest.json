@@ -22,6 +22,13 @@
       "version": "1.0.0",
       "description": "映像星球影视源：首页、分类、搜索、详情与在线播放。",
       "url": "plugins/yxxq.js"
+    },
+    {
+      "id": "xigua",
+      "name": "西瓜影院",
+      "version": "1.0.0",
+      "description": "西瓜影院影视源：首页、分类、搜索、详情与播放（官方线路需在浏览器打开）。",
+      "url": "plugins/xigua.js"
     }
   ]
 }
