@@ -36,6 +36,13 @@
       "version": "1.0.2",
       "description": "路漫漫在线动漫源：分类、搜索、详情与在线播放（聚合线路需在浏览器打开）。",
       "url": "plugins/lmm.js"
+    },
+    {
+      "id": "mkflix",
+      "name": "猴影工坊",
+      "version": "1.0.0",
+      "description": "猴影工坊影视源：分类筛选、搜索、详情与在线播放。",
+      "url": "plugins/mkflix.js"
     }
   ]
 }
