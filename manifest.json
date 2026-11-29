@@ -15,13 +15,6 @@
       "version": "1.0.0",
       "description": "次元城动画番剧源：分类、搜索、详情与在线播放，需登录观看。",
       "url": "plugins/cycani.js"
-    },
-    {
-      "id": "dongpiandi",
-      "name": "懂片帝",
-      "version": "1.0.0",
-      "description": "懂片帝影视源：首页流、分类、搜索与详情；播放经确认后在浏览器打开站点播放页。",
-      "url": "plugins/dongpiandi.js"
     }
   ]
 }
