@@ -39,7 +39,7 @@ const fzstd = function(){var _e={};"use strict";var r=ArrayBuffer,t=Uint8Array,e
 export const meta = {
   id: "amj38",
   name: "爱美剧",
-  version: "1.0.7",
+  version: "1.0.8",
   protocol: 1,
   description: "爱美剧影视源：首页、分类、搜索、详情与在线播放。",
   homepage: "https://amj38.com/",
@@ -195,6 +195,15 @@ export default hg => {
     const refresh = doc.first('meta[http-equiv="refresh"]')?.attr("content") || "(无跳转)";
     const form = doc.first("form")?.attr("action") || "(无表单)";
     hg.log.warn(`访问验证页: refresh=${refresh} form=${form} scripts=[${scripts}] js=${inline}`);
+  }
+
+  // 任意内容路径遇到验证页都不静默返回空，统一记录触发路径并引导到插件页完成验证
+  async function requireNotGated(doc, path) {
+    if (isAccessGate(doc)) {
+      gateReport(doc);
+      await hg.storage.set("gate:path", path);
+      fail("INTERACTION_REQUIRED", "站点要求访问验证：请到插件页完成「站点访问验证」");
+    }
   }
 
   function detailType(doc) {
@@ -369,6 +378,7 @@ export default hg => {
     home: {
       async getSections(params, ctx) {
         const doc = await fetchDoc("/index.html", ctx);
+        await requireNotGated(doc, "/index.html");
         const banner = doc.select("article.feature-card").map(parseFeature).filter(Boolean);
         const sections = [];
         if (banner.length) sections.push({ id: "featured", title: "近期热播", layout: "banner", items: banner });
@@ -399,6 +409,7 @@ export default hg => {
             ? `/vodshow/${params.categoryId}-----------.html`
             : `/vodshow/${params.categoryId}--------${page}---.html`;
         const doc = await fetchDoc(path, ctx);
+        await requireNotGated(doc, path);
         const items = params.categoryId === "rank" ? parseRank(doc) : parseCards(doc);
         // 诊断日志：分类为空时可直接看出是页面结构问题还是解析条数为 0
         hg.log.info(`catalog ${params.categoryId} p${page} ${path} -> ${items.length} 条`);
@@ -414,6 +425,7 @@ export default hg => {
           ? `/vodsearch/${query}-------------.html`
           : `/vodsearch/${query}----------${page}---.html`;
         const doc = await fetchDoc(path, ctx);
+        await requireNotGated(doc, path);
         const items = parseCards(doc);
         return { items, next: hasNextPage(doc) && items.length ? String(page + 1) : null };
       },
@@ -423,11 +435,7 @@ export default hg => {
       async getDetail({ id }, ctx) {
         const path = `/voddetail/${id}.html`;
         const doc = await fetchDoc(path, ctx, path);
-        if (isAccessGate(doc)) {
-          gateReport(doc);
-          await hg.storage.set("gate:path", path);
-          fail("INTERACTION_REQUIRED", "站点要求访问验证：请到插件页完成「站点访问验证」");
-        }
+        await requireNotGated(doc, path);
         return { id, ...parseDetail(doc) };
       },
 
