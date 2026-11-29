@@ -15,6 +15,13 @@
       "version": "1.0.0",
       "description": "次元城动画番剧源：分类、搜索、详情与在线播放，需登录观看。",
       "url": "plugins/cycani.js"
+    },
+    {
+      "id": "yxxq",
+      "name": "映像星球",
+      "version": "1.0.0",
+      "description": "映像星球影视源：首页、分类、搜索、详情与在线播放。",
+      "url": "plugins/yxxq.js"
     }
   ]
 }
