@@ -14,7 +14,12 @@
 //   简介 #height_limit；线路 = .anthology-tab a（名称）↔ .anthology-list-box（同序，
 //   分集 a[href=/vodplay/{vid}-{sid}-{nid}.html]，sid 以 href 为准）
 // - 播放 /vodplay/{vid}-{sid}-{nid}.html 内嵌 var player_aaaa，encrypt=2 →
-//   unescape(base64decode(url)) 得直链（m3u8/mp4，暴风/非凡等资源站）
+//   unescape(base64decode(url))。解码结果分两类：
+//   资源站直链（.m3u8/.mp4，暴风/飞飞等）→ 应用内播放；
+//   蓝光/NBY 等专有令牌（NBY-xxx|xxx / zx4k-xxx）→ 站点自建解析器 mplayer.nfgc.net：
+//   GET /?url={令牌} 页面下发 time/vkey（key 为空串），POST /admin/mizhi_json.php
+//   {url,time,key,vkey} → {code:"200",url:"…getM3u8?…"} 即最终地址（上游解析接口
+//   有间歇性失败，失败时回退 external 打开站点播放页）
 
 const DEFAULT_ORIGIN = "https://netflixgc.net";
 const BROWSER_UA =
@@ -34,7 +39,7 @@ const YEARS = Array.from({ length: 2026 - 1990 + 1 }, (_, i) => String(2026 - i)
 export const meta = {
   id: "netflixgc",
   name: "奈飞工厂",
-  version: "1.0.0",
+  version: "1.0.1",
   protocol: 1,
   description: "奈飞工厂影视源：分类筛选、搜索、详情与在线播放。",
   homepage: "https://netflixgc.net/",
@@ -176,6 +181,54 @@ export default hg => {
   function jsUnescape(text) {
     return text.replace(/%u([0-9a-fA-F]{4})|%([0-9a-fA-F]{2})/g, (_, u, h) =>
       String.fromCharCode(parseInt(u || h, 16)));
+  }
+
+  // 专有令牌解析：mplayer 页面下发 time/vkey，POST mizhi_json.php 换最终地址。
+  // 上游解析接口有间歇性失败（返回非 JSON 的提示文本），重试一次，仍失败返回 null
+  async function resolveToken(token, ctx) {
+    const playerHeaders = {
+      "User-Agent": BROWSER_UA,
+      Referer: origin() + "/",
+    };
+    const pageResp = await hg.http.fetch({
+      url: "https://mplayer.nfgc.net/?url=" + encodeURIComponent(token),
+      responseType: "text",
+      retry: 1,
+      signal: ctx.signal,
+      headers: playerHeaders,
+    });
+    if (!pageResp.ok) fail("UPSTREAM_ERROR", `解析器不可用（HTTP ${pageResp.status}）`);
+    const page = pageResp.data;
+    const grab = name => {
+      const m = page.match(new RegExp(`"${name}"\\s*:\\s*"([^"]*)"`));
+      return m ? m[1] : "";
+    };
+    const form = { url: grab("url"), time: grab("time"), key: grab("key") || "", vkey: grab("vkey") };
+    if (!form.url || !form.time || !form.vkey) fail("UPSTREAM_CHANGED", "解析器页面结构已变化（缺参数），请检查插件更新");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const resp = await hg.http.fetch({
+        url: "https://mplayer.nfgc.net/admin/mizhi_json.php",
+        method: "POST",
+        responseType: "text",
+        signal: ctx.signal,
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Referer: "https://mplayer.nfgc.net/",
+          "X-Requested-With": "XMLHttpRequest",
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+        },
+        body: { form },
+      });
+      if (!resp.ok) continue;
+      const text = resp.data.trim();
+      if (text.startsWith("{")) {
+        try {
+          const data = JSON.parse(text);
+          if (data.code === "200" || data.code === 200) return typeof data.url === "string" ? data.url : null;
+        } catch { /* 非 JSON 响应，重试 */ }
+      }
+    }
+    return null;
   }
 
   return {
@@ -362,7 +415,27 @@ export default hg => {
             }],
           };
         }
-        // 蓝光/NBY 等专有令牌：站点自建解析器（mplayer，混淆 JS 运行时解析），浏览器打开站点播放页
+        // 蓝光/NBY 等专有令牌：走站点自建解析器换最终地址，失败回退浏览器打开站点播放页
+        if (!/^https?:\/\//.test(url)) {
+          try {
+            const resolved = await resolveToken(url, ctx);
+            if (resolved) {
+              const format = /\.m3u8([?#]|$)/i.test(resolved) ? "hls" : "progressive";
+              hg.log.info(`resolve ${vid} 线路${sid} 第${nid}集 -> 解析直链 ${format} ${from}`);
+              return {
+                streams: [{
+                  kind: "media",
+                  url: resolved,
+                  format,
+                  ...(from ? { label: from } : {}),
+                }],
+              };
+            }
+          } catch (e) {
+            if (!(e instanceof hg.PluginError)) throw e;
+            hg.log.info(`resolve ${vid} 令牌解析失败(${e.code})，回退外链 ${from}`);
+          }
+        }
         hg.log.info(`resolve ${vid} 线路${sid} 第${nid}集 -> 外链播放 ${from}`);
         return {
           streams: [{
