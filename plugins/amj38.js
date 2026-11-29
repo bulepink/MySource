@@ -39,7 +39,7 @@ const fzstd = function(){var _e={};"use strict";var r=ArrayBuffer,t=Uint8Array,e
 export const meta = {
   id: "amj38",
   name: "爱美剧",
-  version: "1.0.4",
+  version: "1.0.5",
   protocol: 1,
   description: "爱美剧影视源：首页、分类、搜索、详情与在线播放。",
   homepage: "https://amj38.com/",
@@ -67,10 +67,10 @@ export default hg => {
     return src;
   }
 
-  async function fetchText(path, ctx) {
+  async function fetchText(path, ctx, referer) {
     const response = await hg.http.fetch({
       url: origin + path, responseType: "bytes", retry: 1, signal: ctx.signal,
-      headers: { "User-Agent": BROWSER_UA },
+      headers: { "User-Agent": BROWSER_UA, Referer: origin + (referer || "/") },
     });
     if (!response.ok) fail("UPSTREAM_ERROR", `来源暂时不可用（HTTP ${response.status}）`);
     return decodeBody(response);
@@ -203,7 +203,11 @@ export default hg => {
   function parseDetail(doc) {
     const heading = doc.first(".pk-detail-heading h1");
     const title = heading ? heading.text().trim() : "";
-    if (!title) fail("UPSTREAM_CHANGED", "详情页结构已变化，请检查插件更新");
+    if (!title) {
+      // 把收到的页面标记回显进错误消息，便于区分 WAF 验证页/降级页/结构改版
+      const marker = (doc.first("title")?.text() || doc.first("h1")?.text() || "").trim().slice(0, 24);
+      fail("UPSTREAM_CHANGED", `详情页结构已变化（收到页面：${marker || "无标题"}）`);
+    }
 
     const item = { title };
     const cover = absoluteUrl(doc.first("img.pk-detail-poster")?.attr("src"));
