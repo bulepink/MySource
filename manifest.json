@@ -43,6 +43,13 @@
       "version": "1.0.0",
       "description": "猴影工坊影视源：分类筛选、搜索、详情与在线播放。",
       "url": "plugins/mkflix.js"
+    },
+    {
+      "id": "netflixgc",
+      "name": "奈飞工厂",
+      "version": "1.0.0",
+      "description": "奈飞工厂影视源：分类筛选、搜索、详情与在线播放。",
+      "url": "plugins/netflixgc.js"
     }
   ]
 }
